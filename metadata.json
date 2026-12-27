@@ -1,0 +1,6 @@
+{
+  "name": "USSH CHESS CLUB",
+  "description": "Hệ thống bốc thăm Thụy Sĩ (Dutch System), nhập kết quả, tính điểm và xếp hạng giải đấu cờ vua của USSH CHESS CLUB.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,59 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cormorant Garamond", Georgia, serif;
+  --font-sans: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-navy-950: #001427;
+  --color-navy-900: #071b33;
+  --color-navy-800: #0f2947;
+  --color-navy-700: #1a3b61;
+  --color-gold-300: #f2dc9b;
+  --color-gold-400: #e5c678;
+  --color-gold-500: #d1aa52;
+  --color-gold-600: #b28a35;
+  --color-gold-700: #8f6b22;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: #f5f7fa;
+    color: #0b192c;
+  }
+
+  h1, h2, .font-club-serif {
+    font-family: var(--font-display);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Smooth crisp transitions <= 200ms */
+.btn-transition {
+  transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 120ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Print optimization */
+@media print {
+  aside,
+  header,
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+  }
+}
