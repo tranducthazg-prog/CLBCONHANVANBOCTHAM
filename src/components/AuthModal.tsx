@@ -1,4 +1,5 @@
 import { X, ShieldCheck, LogIn } from 'lucide-react';
+import { LOGO_URL } from '../lib/assets.ts';
 
 interface AuthModalProps {
   open: boolean;
@@ -22,7 +23,7 @@ export function AuthModal({ open, onClose, onSignIn, loading, error }: AuthModal
         <div className="bg-[#001427] px-6 py-5 flex items-center justify-between border-b border-[#D1AA52]/40">
           <div className="flex items-center gap-3">
             <img
-              src="/assets/aistudio/image_7b7d19f3.png"
+              src={LOGO_URL}
               alt="Logo USSH Chess Club"
               className="w-10 h-10 rounded-lg object-cover bg-[#001427]"
               referrerPolicy="no-referrer"

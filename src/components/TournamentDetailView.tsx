@@ -127,7 +127,7 @@ export function TournamentDetailView({
     const loadHistory = async () => {
       setHistoryLoading(true);
       try {
-        const res = await fetch(`/api/tournaments/${tournamentId}/players/${historyPlayerId}/history`);
+        const res = await authFetch(`/api/tournaments/${tournamentId}/players/${historyPlayerId}/history`);
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Không thể tải lịch sử.');
         setHistoryItems(data.history ?? []);

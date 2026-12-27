@@ -274,7 +274,7 @@ export async function exportStandingsPdf(
     Math.floor((pageH - headerH - tableHeaderH - footerH - 24 * scale) / rowH),
   );
 
-  const logoImg = await loadImage('/assets/aistudio/image_7b7d19f3.png');
+  const logoImg = await loadImage(`${import.meta.env.BASE_URL}assets/aistudio/image_7b7d19f3.png`);
   const tiebreaks = tournament.tiebreakOrder.slice(0, 3); // top 3 for clean PDF width
 
   const pdf = new jsPDF({

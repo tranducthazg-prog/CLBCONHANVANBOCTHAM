@@ -257,7 +257,7 @@ export function PlayersView({ isAdmin, onNotify }: PlayersViewProps) {
     setHistoryPlayer(p);
     setHistoryLoading(true);
     try {
-      const res = await fetch(`/api/players/${p.id}/tournaments`);
+      const res = await authFetch(`/api/players/${p.id}/tournaments`);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Không thể tải lịch sử.');
       setHistoryRows(data.tournaments ?? []);

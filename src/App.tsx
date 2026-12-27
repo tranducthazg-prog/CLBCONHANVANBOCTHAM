@@ -8,6 +8,8 @@ import {
   logOut,
   signInWithGoogle,
 } from './lib/firebase.ts';
+import { LOGO_URL } from './lib/assets.ts';
+import { isStaticGitHubPages } from './lib/localStore.ts';
 import { AuthModal } from './components/AuthModal.tsx';
 import { AdminEmailsModal } from './components/AdminEmailsModal.tsx';
 import { PlayersView } from './components/PlayersView.tsx';
@@ -111,7 +113,20 @@ export default function App() {
     return promise;
   };
 
+  const staticMode = isStaticGitHubPages();
+
   useEffect(() => {
+    if (staticMode) {
+      setUser({
+        id: 1,
+        uid: 'local-admin',
+        email: 'admin@hcmussh.edu.vn',
+        displayName: 'Ban tổ chức',
+        role: 'admin',
+      });
+      setAuthReady(true);
+      return;
+    }
     const unsub = onAuthStateChanged(auth, (fbUser) => {
       if (!fbUser) {
         setUser(null);
@@ -123,7 +138,7 @@ export default function App() {
       });
     });
     return () => unsub();
-  }, []);
+  }, [staticMode]);
 
   useEffect(() => {
     void loadTournaments();
@@ -170,7 +185,7 @@ export default function App() {
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-[#001427] text-white border-r border-[#0F2947]">
         <div className="px-5 py-6 border-b border-white/10 flex items-center gap-3">
           <img
-            src="/assets/aistudio/image_7b7d19f3.png"
+            src={LOGO_URL}
             alt="USSH CHESS CLUB"
             className="w-11 h-11 rounded-lg object-cover shrink-0 bg-[#001427]"
             referrerPolicy="no-referrer"
@@ -223,7 +238,7 @@ export default function App() {
                   {user.role === 'admin' ? 'Vai trò: Admin' : 'Vai trò: Người xem'}
                 </p>
               </div>
-              {isAdmin && (
+              {isAdmin && !staticMode && (
                 <button
                   type="button"
                   onClick={() => setAdminModalOpen(true)}
@@ -233,14 +248,16 @@ export default function App() {
                   <span>Phân quyền Admin</span>
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => void handleSignOut()}
-                className="w-full py-2 px-3 rounded-lg border border-white/15 hover:bg-white/10 text-xs font-medium text-slate-200 flex items-center justify-center gap-2 btn-transition cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Đăng xuất</span>
-              </button>
+              {!staticMode && (
+                <button
+                  type="button"
+                  onClick={() => void handleSignOut()}
+                  className="w-full py-2 px-3 rounded-lg border border-white/15 hover:bg-white/10 text-xs font-medium text-slate-200 flex items-center justify-center gap-2 btn-transition cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Đăng xuất</span>
+                </button>
+              )}
             </div>
           ) : (
             <button
@@ -269,7 +286,7 @@ export default function App() {
             <div className="px-4 py-4 border-b border-white/10 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <img
-                  src="/assets/aistudio/image_7b7d19f3.png"
+                  src={LOGO_URL}
                   alt="USSH CHESS CLUB"
                   className="w-9 h-9 rounded-lg object-cover"
                   referrerPolicy="no-referrer"
@@ -319,7 +336,7 @@ export default function App() {
                   <p className="text-[11px] text-[#E5C678]">
                     {user.role === 'admin' ? 'Admin' : 'Người xem'}
                   </p>
-                  {isAdmin && (
+                  {isAdmin && !staticMode && (
                     <button
                       type="button"
                       onClick={() => {
@@ -331,13 +348,15 @@ export default function App() {
                       Phân quyền Admin
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => void handleSignOut()}
-                    className="w-full py-2 text-xs border border-white/20 rounded-lg cursor-pointer"
-                  >
-                    Đăng xuất
-                  </button>
+                  {!staticMode && (
+                    <button
+                      type="button"
+                      onClick={() => void handleSignOut()}
+                      className="w-full py-2 text-xs border border-white/20 rounded-lg cursor-pointer"
+                    >
+                      Đăng xuất
+                    </button>
+                  )}
                 </>
               ) : (
                 <button

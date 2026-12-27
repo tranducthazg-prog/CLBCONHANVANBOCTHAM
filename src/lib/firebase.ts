@@ -8,6 +8,7 @@ import {
   signOut,
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { handleLocalApiRequest, isStaticGitHubPages } from './localStore.ts';
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 export const auth = getAuth(app);
@@ -60,6 +61,9 @@ export async function authFetch(
   init: RequestInit = {},
   forceRefreshToken = false,
 ): Promise<Response> {
+  if (isStaticGitHubPages()) {
+    return handleLocalApiRequest(input, init);
+  }
   await auth.authStateReady();
   const user = auth.currentUser;
   const headers = new Headers(init.headers);
