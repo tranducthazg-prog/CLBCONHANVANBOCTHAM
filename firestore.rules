@@ -1,0 +1,358 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Global Helpers ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 3
+        && request.auth.token.email.size() <= 160;
+    }
+
+    function emailToDocId(email) {
+      return email.lower()
+        .replace('_', '_u')
+        .replace('@', '_a')
+        .replace('\\.', '_d')
+        .replace('\\+', '_p')
+        .replace('-', '_h');
+    }
+
+    function primaryAdminEmail() {
+      return '2656120064@hcmussh.edu.vn';
+    }
+
+    function isPrimaryAdmin() {
+      return isSignedIn() && request.auth.token.email.lower() == primaryAdminEmail();
+    }
+
+    function authDocPath(email) {
+      return /databases/$(database)/documents/authorizedEmails/$(emailToDocId(email));
+    }
+
+    function isAdmin() {
+      return isPrimaryAdmin()
+        || (isSignedIn()
+            && exists(authDocPath(request.auth.token.email))
+            && get(authDocPath(request.auth.token.email)).data.role == 'admin');
+    }
+
+    function isOptString(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function isOptInt(val) {
+      return val == null || (val is int);
+    }
+
+    function isOptTimestamp(val) {
+      return val == null || (val is timestamp);
+    }
+
+    // ---- Entity Validation Blueprints ----
+    function isValidCounter(data) {
+      return data.keys().hasAll(['nextId', 'updatedAt'])
+        && data.keys().hasOnly(['nextId', 'updatedAt'])
+        && data.nextId is int && data.nextId >= 2 && data.nextId <= 100000000
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidAuthorizedEmail(data) {
+      return data.keys().hasAll(['id', 'email', 'role', 'addedAt'])
+        && data.keys().hasOnly(['id', 'email', 'role', 'addedAt'])
+        && data.id is int && data.id >= 1
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.email == data.email.lower()
+        && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+        && data.role in ['admin', 'viewer']
+        && data.addedAt is timestamp;
+    }
+
+    function isValidPlayer(data) {
+      return data.keys().hasAll(['id', 'code', 'fullName', 'faculty', 'major', 'elo', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'code', 'fullName', 'faculty', 'major', 'elo', 'isActive', 'createdAt', 'updatedAt'])
+        && data.id is int && data.id >= 1
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 40 && data.code.matches('^[A-Za-z0-9_\\-]+$')
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && isOptString(data.faculty, 120)
+        && isOptString(data.major, 120)
+        && (data.elo == null || (data.elo is int && data.elo >= 0 && data.elo <= 4000))
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidPlayerContact(data) {
+      return data.keys().hasAll(['playerId', 'email', 'studentId', 'updatedAt'])
+        && data.keys().hasOnly(['playerId', 'email', 'studentId', 'updatedAt'])
+        && data.playerId is int && data.playerId >= 1
+        && isOptString(data.email, 160)
+        && isOptString(data.studentId, 40)
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidTournament(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'date', 'expectedPlayers', 'totalRounds', 'currentRound',
+          'format', 'round1Seeding', 'tiebreakOrder', 'status', 'notes',
+          'byePoints', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'date', 'expectedPlayers', 'totalRounds', 'currentRound',
+          'format', 'round1Seeding', 'tiebreakOrder', 'status', 'notes',
+          'byePoints', 'createdAt', 'updatedAt'
+        ])
+        && data.id is int && data.id >= 1
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 160
+        && data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.expectedPlayers is int && data.expectedPlayers >= 2 && data.expectedPlayers <= 512
+        && data.totalRounds is int && data.totalRounds >= 1 && data.totalRounds <= 15
+        && data.currentRound is int && data.currentRound >= 0 && data.currentRound <= 15
+        && data.format in ['swiss_dutch', 'swiss_standard']
+        && data.round1Seeding in ['elo', 'random']
+        && data.tiebreakOrder is list
+        && data.tiebreakOrder.size() >= 1 && data.tiebreakOrder.size() <= 5
+        && data.tiebreakOrder.hasOnly(['buchholz', 'buchholz_cut1', 'sonneborn_berger', 'direct_encounter', 'wins'])
+        && data.status in ['draft', 'ongoing', 'completed']
+        && data.notes is string && data.notes.size() <= 1000
+        && (data.byePoints is int || data.byePoints is float) && data.byePoints >= 0 && data.byePoints <= 1
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidParticipant(data, tournamentId) {
+      return data.keys().hasAll(['id', 'tournamentId', 'playerId', 'seedNumber', 'withdrawn', 'withdrawnAfterRound'])
+        && data.keys().hasOnly(['id', 'tournamentId', 'playerId', 'seedNumber', 'withdrawn', 'withdrawnAfterRound'])
+        && data.id is int && data.id >= 1
+        && data.tournamentId is int && string(data.tournamentId) == tournamentId
+        && data.playerId is int && data.playerId >= 1
+        && isOptInt(data.seedNumber)
+        && data.withdrawn is bool
+        && isOptInt(data.withdrawnAfterRound);
+    }
+
+    function isValidRound(data, tournamentId) {
+      return data.keys().hasAll(['id', 'tournamentId', 'roundNumber', 'status', 'publishedAt'])
+        && data.keys().hasOnly(['id', 'tournamentId', 'roundNumber', 'status', 'publishedAt'])
+        && data.id is int && data.id >= 1
+        && data.tournamentId is int && string(data.tournamentId) == tournamentId
+        && data.roundNumber is int && data.roundNumber >= 1 && data.roundNumber <= 15
+        && data.status in ['draft', 'published', 'completed']
+        && isOptTimestamp(data.publishedAt);
+    }
+
+    function isValidMatch(data, tournamentId) {
+      return data.keys().hasAll([
+          'id', 'tournamentId', 'roundId', 'roundNumber', 'boardNumber',
+          'whitePlayerId', 'blackPlayerId', 'isBye', 'result', 'notes', 'isPublished'
+        ])
+        && data.keys().hasOnly([
+          'id', 'tournamentId', 'roundId', 'roundNumber', 'boardNumber',
+          'whitePlayerId', 'blackPlayerId', 'isBye', 'result', 'notes', 'isPublished'
+        ])
+        && data.id is int && data.id >= 1
+        && data.tournamentId is int && string(data.tournamentId) == tournamentId
+        && data.roundId is int && data.roundId >= 1
+        && data.roundNumber is int && data.roundNumber >= 1 && data.roundNumber <= 15
+        && data.boardNumber is int && data.boardNumber >= 1 && data.boardNumber <= 512
+        && isOptInt(data.whitePlayerId)
+        && isOptInt(data.blackPlayerId)
+        && data.isBye is bool
+        && data.result in ['pending', '1-0', '0-1', '0.5-0.5', '1-0F', '0-1F', '0-0F', 'bye']
+        && data.notes is string && data.notes.size() <= 300
+        && data.isPublished is bool;
+    }
+
+    function isValidStandings(data, tournamentId) {
+      return data.keys().hasAll(['tournamentId', 'roundNumber', 'rows', 'computedAt'])
+        && data.keys().hasOnly(['tournamentId', 'roundNumber', 'rows', 'computedAt'])
+        && data.tournamentId is int && string(data.tournamentId) == tournamentId
+        && data.roundNumber is int && data.roundNumber >= 1 && data.roundNumber <= 15
+        && data.rows is list && data.rows.size() <= 512
+        && (data.rows.size() == 0 || data.rows[0] is map)
+        && data.computedAt is timestamp && data.computedAt == request.time;
+    }
+
+    // ---- Collection Rules ----
+    match /meta/{docId} {
+      allow get: if isValidId(docId) && docId == 'counters' && isAdmin();
+      allow list: if false;
+      allow create: if isValidId(docId) && docId == 'counters' && isValidCounter(incoming()) && isAdmin();
+      allow update: if isValidId(docId) && docId == 'counters' && isValidCounter(incoming())
+        && incoming().nextId >= existing().nextId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nextId', 'updatedAt'])
+        && isAdmin();
+      allow delete: if false;
+    }
+
+    match /authorizedEmails/{emailKey} {
+      // Users may read only their own entry; primary admin may read/list all
+      allow get: if isValidId(emailKey) && (
+        isPrimaryAdmin() || (isSignedIn() && emailKey == emailToDocId(request.auth.token.email))
+      );
+      allow list: if isPrimaryAdmin();
+      allow create: if isValidId(emailKey)
+        && isValidAuthorizedEmail(incoming())
+        && emailKey == emailToDocId(incoming().email)
+        && incoming().addedAt == request.time
+        && (incoming().email != primaryAdminEmail() || incoming().role == 'admin')
+        && isPrimaryAdmin();
+      allow update: if isValidId(emailKey)
+        && isValidAuthorizedEmail(incoming())
+        && incoming().email == existing().email
+        && incoming().id == existing().id
+        && incoming().addedAt == existing().addedAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role'])
+        && (existing().email != primaryAdminEmail() || incoming().role == 'admin')
+        && isPrimaryAdmin();
+      allow delete: if isValidId(emailKey)
+        && emailKey != emailToDocId(primaryAdminEmail())
+        && isPrimaryAdmin();
+    }
+
+    match /players/{playerId} {
+      allow get: if isValidId(playerId);
+      allow list: if true;
+      allow create: if isValidId(playerId)
+        && isValidPlayer(incoming())
+        && string(incoming().id) == playerId
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update: if isValidId(playerId)
+        && isValidPlayer(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['code', 'fullName', 'faculty', 'major', 'elo', 'isActive', 'updatedAt'])
+        && isAdmin();
+      allow delete: if isValidId(playerId) && isAdmin();
+    }
+
+    match /playerContacts/{playerId} {
+      allow get: if isValidId(playerId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(playerId)
+        && isValidPlayerContact(incoming())
+        && string(incoming().playerId) == playerId
+        && isAdmin();
+      allow update: if isValidId(playerId)
+        && isValidPlayerContact(incoming())
+        && incoming().playerId == existing().playerId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'studentId', 'updatedAt'])
+        && isAdmin();
+      allow delete: if isValidId(playerId) && isAdmin();
+    }
+
+    match /tournaments/{tournamentId} {
+      allow get: if isValidId(tournamentId);
+      allow list: if true;
+      allow create: if isValidId(tournamentId)
+        && isValidTournament(incoming())
+        && string(incoming().id) == tournamentId
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update: if isValidId(tournamentId)
+        && isValidTournament(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'date', 'expectedPlayers', 'totalRounds', 'currentRound',
+          'format', 'round1Seeding', 'tiebreakOrder', 'status', 'notes',
+          'byePoints', 'updatedAt'
+        ])
+        && isAdmin();
+      allow delete: if isValidId(tournamentId) && isAdmin();
+
+      match /participants/{playerId} {
+        allow get: if isValidId(tournamentId) && isValidId(playerId);
+        allow list: if true;
+        allow create: if isValidId(tournamentId) && isValidId(playerId)
+          && isValidParticipant(incoming(), tournamentId)
+          && string(incoming().playerId) == playerId
+          && isAdmin()
+          && exists(/databases/$(database)/documents/tournaments/$(tournamentId));
+        allow update: if isValidId(tournamentId) && isValidId(playerId)
+          && isValidParticipant(incoming(), tournamentId)
+          && incoming().id == existing().id
+          && incoming().tournamentId == existing().tournamentId
+          && incoming().playerId == existing().playerId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['seedNumber', 'withdrawn', 'withdrawnAfterRound'])
+          && isAdmin();
+        allow delete: if isValidId(tournamentId) && isValidId(playerId) && isAdmin();
+      }
+
+      match /rounds/{roundNumber} {
+        allow get: if isValidId(tournamentId) && isValidId(roundNumber) && (existing().status in ['published', 'completed'] || isAdmin());
+        allow list: if existing().status in ['published', 'completed'] || isAdmin();
+        allow create: if isValidId(tournamentId) && isValidId(roundNumber)
+          && isValidRound(incoming(), tournamentId)
+          && string(incoming().roundNumber) == roundNumber
+          && isAdmin()
+          && exists(/databases/$(database)/documents/tournaments/$(tournamentId));
+        allow update: if isValidId(tournamentId) && isValidId(roundNumber)
+          && isValidRound(incoming(), tournamentId)
+          && incoming().id == existing().id
+          && incoming().tournamentId == existing().tournamentId
+          && incoming().roundNumber == existing().roundNumber
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'publishedAt'])
+          && isAdmin();
+        allow delete: if isValidId(tournamentId) && isValidId(roundNumber) && isAdmin();
+      }
+
+      match /matches/{matchId} {
+        allow get: if isValidId(tournamentId) && isValidId(matchId) && (existing().isPublished == true || isAdmin());
+        allow list: if existing().isPublished == true || isAdmin();
+        allow create: if isValidId(tournamentId) && isValidId(matchId)
+          && isValidMatch(incoming(), tournamentId)
+          && string(incoming().id) == matchId
+          && isAdmin()
+          && exists(/databases/$(database)/documents/tournaments/$(tournamentId));
+        allow update: if isValidId(tournamentId) && isValidId(matchId)
+          && isValidMatch(incoming(), tournamentId)
+          && incoming().id == existing().id
+          && incoming().tournamentId == existing().tournamentId
+          && incoming().roundId == existing().roundId
+          && incoming().roundNumber == existing().roundNumber
+          && incoming().boardNumber == existing().boardNumber
+          && incoming().diff(existing()).affectedKeys().hasOnly(['whitePlayerId', 'blackPlayerId', 'result', 'notes', 'isPublished'])
+          && isAdmin();
+        allow delete: if isValidId(tournamentId) && isValidId(matchId) && isAdmin();
+      }
+
+      match /standings/{roundNumber} {
+        allow get: if isValidId(tournamentId) && isValidId(roundNumber);
+        allow list: if true;
+        allow create: if isValidId(tournamentId) && isValidId(roundNumber)
+          && isValidStandings(incoming(), tournamentId)
+          && string(incoming().roundNumber) == roundNumber
+          && isAdmin()
+          && exists(/databases/$(database)/documents/tournaments/$(tournamentId));
+        allow update: if isValidId(tournamentId) && isValidId(roundNumber)
+          && isValidStandings(incoming(), tournamentId)
+          && incoming().tournamentId == existing().tournamentId
+          && incoming().roundNumber == existing().roundNumber
+          && incoming().diff(existing()).affectedKeys().hasOnly(['rows', 'computedAt'])
+          && isAdmin();
+        allow delete: if isValidId(tournamentId) && isValidId(roundNumber) && isAdmin();
+      }
+    }
+  }
+}

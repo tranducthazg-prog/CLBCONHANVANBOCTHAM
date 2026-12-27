@@ -1,0 +1,201 @@
+{
+  "entities": {
+    "Counter": {
+      "title": "Counter",
+      "description": "Global monotonic integer ID counter for client-managed records.",
+      "type": "object",
+      "properties": {
+        "nextId": { "type": "integer", "description": "Next available positive integer ID." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last increment." }
+      },
+      "required": ["nextId", "updatedAt"]
+    },
+    "AuthorizedEmail": {
+      "title": "AuthorizedEmail",
+      "description": "Email explicitly authorized by the primary admin to access the club system.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["admin", "viewer"] },
+        "addedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "email", "role", "addedAt"]
+    },
+    "PlayerPublic": {
+      "title": "PlayerPublic",
+      "description": "Public tournament profile of a chess club player (no email or student ID PII).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "faculty": { "type": "string", "maxLength": 120 },
+        "major": { "type": "string", "maxLength": 120 },
+        "elo": { "type": "integer" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "fullName", "faculty", "major", "isActive", "createdAt", "updatedAt"]
+    },
+    "PlayerContact": {
+      "title": "PlayerContact",
+      "description": "Admin-only private contact details for a player (email and MSSV).",
+      "type": "object",
+      "properties": {
+        "playerId": { "type": "integer" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "studentId": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["playerId", "email", "studentId", "updatedAt"]
+    },
+    "Tournament": {
+      "title": "Tournament",
+      "description": "Swiss-system chess tournament configuration and progress metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "expectedPlayers": { "type": "integer" },
+        "totalRounds": { "type": "integer" },
+        "currentRound": { "type": "integer" },
+        "format": { "type": "string", "enum": ["swiss_dutch", "swiss_standard"] },
+        "round1Seeding": { "type": "string", "enum": ["elo", "random"] },
+        "tiebreakOrder": { "type": "array" },
+        "status": { "type": "string", "enum": ["draft", "ongoing", "completed"] },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "byePoints": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "name",
+        "date",
+        "expectedPlayers",
+        "totalRounds",
+        "currentRound",
+        "format",
+        "round1Seeding",
+        "tiebreakOrder",
+        "status",
+        "notes",
+        "byePoints",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TournamentParticipant": {
+      "title": "TournamentParticipant",
+      "description": "Roster membership of a player in a tournament.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "tournamentId": { "type": "integer" },
+        "playerId": { "type": "integer" },
+        "seedNumber": { "type": "integer" },
+        "withdrawn": { "type": "boolean" },
+        "withdrawnAfterRound": { "type": "integer" }
+      },
+      "required": ["id", "tournamentId", "playerId", "withdrawn"]
+    },
+    "Round": {
+      "title": "Round",
+      "description": "Tournament round metadata and publication status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "tournamentId": { "type": "integer" },
+        "roundNumber": { "type": "integer" },
+        "status": { "type": "string", "enum": ["draft", "published", "completed"] },
+        "publishedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tournamentId", "roundNumber", "status"]
+    },
+    "Match": {
+      "title": "Match",
+      "description": "Single board pairing and result within a tournament round.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "tournamentId": { "type": "integer" },
+        "roundId": { "type": "integer" },
+        "roundNumber": { "type": "integer" },
+        "boardNumber": { "type": "integer" },
+        "whitePlayerId": { "type": "integer" },
+        "blackPlayerId": { "type": "integer" },
+        "isBye": { "type": "boolean" },
+        "result": {
+          "type": "string",
+          "enum": ["pending", "1-0", "0-1", "0.5-0.5", "1-0F", "0-1F", "0-0F", "bye"]
+        },
+        "notes": { "type": "string", "maxLength": 300 },
+        "isPublished": { "type": "boolean" }
+      },
+      "required": [
+        "id",
+        "tournamentId",
+        "roundId",
+        "roundNumber",
+        "boardNumber",
+        "isBye",
+        "result",
+        "notes",
+        "isPublished"
+      ]
+    },
+    "StandingsSnapshot": {
+      "title": "StandingsSnapshot",
+      "description": "Computed standings rows after a published tournament round.",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "integer" },
+        "roundNumber": { "type": "integer" },
+        "rows": { "type": "array" },
+        "computedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tournamentId", "roundNumber", "rows", "computedAt"]
+    }
+  },
+  "firestore": {
+    "/meta/{docId}": {
+      "schema": { "$ref": "#/entities/Counter" },
+      "description": "Monotonic numeric ID counter document (`counters`)."
+    },
+    "/authorizedEmails/{emailKey}": {
+      "schema": { "$ref": "#/entities/AuthorizedEmail" },
+      "description": "Email access whitelist managed exclusively by the primary admin."
+    },
+    "/players/{playerId}": {
+      "schema": { "$ref": "#/entities/PlayerPublic" },
+      "description": "Public player roster profiles without private email or MSSV."
+    },
+    "/playerContacts/{playerId}": {
+      "schema": { "$ref": "#/entities/PlayerContact" },
+      "description": "Admin-only private player contact info (email, studentId)."
+    },
+    "/tournaments/{tournamentId}": {
+      "schema": { "$ref": "#/entities/Tournament" },
+      "description": "Tournaments metadata and rules configuration."
+    },
+    "/tournaments/{tournamentId}/participants/{playerId}": {
+      "schema": { "$ref": "#/entities/TournamentParticipant" },
+      "description": "Players enrolled in a tournament."
+    },
+    "/tournaments/{tournamentId}/rounds/{roundNumber}": {
+      "schema": { "$ref": "#/entities/Round" },
+      "description": "Rounds belonging to a tournament."
+    },
+    "/tournaments/{tournamentId}/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/Match" },
+      "description": "Board pairings and results for a tournament."
+    },
+    "/tournaments/{tournamentId}/standings/{roundNumber}": {
+      "schema": { "$ref": "#/entities/StandingsSnapshot" },
+      "description": "Standings snapshot computed at each published round."
+    }
+  }
+}
