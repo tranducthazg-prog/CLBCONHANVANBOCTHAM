@@ -162,10 +162,13 @@ export interface PlayerMatchHistory {
   isForfeit: boolean;
 }
 
+export const PRIMARY_ADMIN_EMAIL = '2656120064@hcmussh.edu.vn';
+
 export interface AuthUserDTO {
   id: number;
   uid: string;
   email: string;
   displayName: string;
   role: UserRole;
+  isPrimaryAdmin?: boolean;
 }

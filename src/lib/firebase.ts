@@ -61,11 +61,15 @@ export async function authFetch(
   init: RequestInit = {},
   forceRefreshToken = false,
 ): Promise<Response> {
-  if (isStaticGitHubPages()) {
-    return handleLocalApiRequest(input, init);
-  }
   await auth.authStateReady();
   const user = auth.currentUser;
+  if (isStaticGitHubPages()) {
+    return handleLocalApiRequest(
+      input,
+      init,
+      user ? { uid: user.uid, email: user.email, displayName: user.displayName } : null,
+    );
+  }
   const headers = new Headers(init.headers);
   if (user) {
     const token = await user.getIdToken(forceRefreshToken);

@@ -4,7 +4,7 @@ import type { DecodedIdToken } from 'firebase-admin/auth';
 import { adminAuth } from '../lib/firebase-admin.ts';
 import { db } from '../db/index.ts';
 import { adminEmails, users } from '../db/schema.ts';
-import type { UserRole } from '../shared/types.ts';
+import { PRIMARY_ADMIN_EMAIL, type UserRole } from '../shared/types.ts';
 
 export interface AuthRequest extends Request {
   firebaseUser?: DecodedIdToken;
@@ -14,27 +14,26 @@ export interface AuthRequest extends Request {
     email: string;
     displayName: string;
     role: UserRole;
+    isPrimaryAdmin: boolean;
   };
 }
 
-function getEnvAdminEmails(): Set<string> {
-  const raw = process.env['ADMIN_EMAILS'] ?? '';
-  return new Set(
-    raw
-      .split(',')
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean),
-  );
-}
-
-export function isUsshEmail(email: string): boolean {
-  return email.toLowerCase().endsWith('@hcmussh.edu.vn');
+export function getPrimaryAdminEmail(): string {
+  const envVal = (process.env['PRIMARY_ADMIN_EMAIL'] ?? '').trim().toLowerCase();
+  return envVal || PRIMARY_ADMIN_EMAIL.toLowerCase();
 }
 
 export async function syncAppUser(decoded: DecodedIdToken): Promise<
   | {
       ok: true;
-      user: { id: number; uid: string; email: string; displayName: string; role: UserRole };
+      user: {
+        id: number;
+        uid: string;
+        email: string;
+        displayName: string;
+        role: UserRole;
+        isPrimaryAdmin: boolean;
+      };
     }
   | { ok: false; status: number; message: string }
 > {
@@ -43,50 +42,50 @@ export async function syncAppUser(decoded: DecodedIdToken): Promise<
     return { ok: false, status: 400, message: 'Tài khoản Google không có địa chỉ email hợp lệ.' };
   }
   const displayName = (decoded.name ?? email.split('@')[0] ?? 'Người dùng').trim();
-  const envAdmins = getEnvAdminEmails();
-  const isEnvAdmin = envAdmins.has(email);
+  const primaryEmail = getPrimaryAdminEmail();
+  const isPrimaryAdmin = email === primaryEmail;
 
   return db.transaction(async (tx) => {
-    // Serialize concurrent user sync calls so first-admin promotion & email uniqueness cannot race
     await tx.execute(sql`SELECT pg_advisory_xact_lock(884422)`);
 
-    const [dbAdminEntry] = await tx
-      .select()
-      .from(adminEmails)
-      .where(eq(adminEmails.email, email))
-      .limit(1);
+    // Always ensure primary admin record exists in whitelist
+    await tx
+      .insert(adminEmails)
+      .values({ email: primaryEmail, role: 'admin' })
+      .onConflictDoUpdate({
+        target: adminEmails.email,
+        set: { role: 'admin' },
+      });
 
-    const isListedAdmin = isEnvAdmin || Boolean(dbAdminEntry);
+    let resolvedRole: UserRole | null = null;
+    if (isPrimaryAdmin) {
+      resolvedRole = 'admin';
+    } else {
+      const [listed] = await tx
+        .select()
+        .from(adminEmails)
+        .where(eq(adminEmails.email, email))
+        .limit(1);
 
-    const [{ count: adminCount }] = await tx
-      .select({ count: sql<number>`count(*)::int` })
-      .from(users)
-      .where(eq(users.role, 'admin'));
+      if (listed) {
+        resolvedRole = listed.role === 'admin' ? 'admin' : 'viewer';
+      }
+    }
+
+    if (!resolvedRole) {
+      return {
+        ok: false as const,
+        status: 403,
+        message: `Email "${email}" chưa được tài khoản chính (${primaryEmail}) cấp quyền đăng nhập. Vui lòng liên hệ Ban tổ chức để được thêm vào danh sách.`,
+      };
+    }
 
     const existingRows = await tx
       .select()
       .from(users)
       .where(or(eq(users.uid, decoded.uid), eq(users.email, email)));
 
-    const existingByUid = existingRows.find((r) => r.uid === decoded.uid);
-    const existingByEmail = existingRows.find((r) => r.email === email);
-    const existing = existingByUid ?? existingByEmail;
-
-    const shouldAutoPromoteFirstAdmin = adminCount === 0 && envAdmins.size === 0;
-    const resolvedRole: UserRole =
-      isListedAdmin || existing?.role === 'admin' || shouldAutoPromoteFirstAdmin
-        ? 'admin'
-        : 'viewer';
-
-    // Non-admin accounts must use @hcmussh.edu.vn email
-    if (resolvedRole !== 'admin' && !isUsshEmail(email)) {
-      return {
-        ok: false as const,
-        status: 403,
-        message:
-          'Chỉ email sinh viên/giảng viên có đuôi @hcmussh.edu.vn mới được đăng nhập với vai trò Người xem. Vui lòng đổi sang tài khoản @hcmussh.edu.vn hoặc liên hệ Ban tổ chức nếu bạn là Admin.',
-      };
-    }
+    const existing = existingRows.find((r) => r.uid === decoded.uid) ?? existingRows[0];
 
     let saved: typeof users.$inferSelect;
     if (existing) {
@@ -114,10 +113,6 @@ export async function syncAppUser(decoded: DecodedIdToken): Promise<
       saved = inserted;
     }
 
-    if (shouldAutoPromoteFirstAdmin) {
-      await tx.insert(adminEmails).values({ email }).onConflictDoNothing();
-    }
-
     return {
       ok: true as const,
       user: {
@@ -126,6 +121,7 @@ export async function syncAppUser(decoded: DecodedIdToken): Promise<
         email: saved.email,
         displayName: saved.displayName,
         role: saved.role === 'admin' ? 'admin' : 'viewer',
+        isPrimaryAdmin,
       },
     };
   });
@@ -187,6 +183,22 @@ export const requireAdmin = async (
   await requireAuth(req, res, () => {
     if (req.appUser?.role !== 'admin') {
       res.status(403).json({ error: 'Chỉ Admin Ban tổ chức mới có quyền thực hiện thao tác này.' });
+      return;
+    }
+    next();
+  });
+};
+
+export const requirePrimaryAdmin = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  await requireAuth(req, res, () => {
+    if (!req.appUser?.isPrimaryAdmin) {
+      res.status(403).json({
+        error: `Chỉ tài khoản chính (${getPrimaryAdminEmail()}) mới có quyền cấp hoặc thu hồi quyền truy cập cho email khác.`,
+      });
       return;
     }
     next();

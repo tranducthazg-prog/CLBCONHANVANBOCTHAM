@@ -21,7 +21,14 @@ import {
 } from './src/db/repository.ts';
 import { buildPlayerHistory, generateSwissPairings, type SwissMatchInput, type SwissPlayerInput } from './src/lib/swiss.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
-import { requireAdmin, requireAuth, syncAppUser, type AuthRequest } from './src/middleware/auth.ts';
+import {
+  getPrimaryAdminEmail,
+  requireAdmin,
+  requireAuth,
+  requirePrimaryAdmin,
+  syncAppUser,
+  type AuthRequest,
+} from './src/middleware/auth.ts';
 import {
   DEFAULT_TIEBREAK_ORDER,
   type MatchResult,
@@ -136,60 +143,80 @@ app.get('/api/auth/me', requireAuth, (req: AuthRequest, res: Response) => {
   res.json({ user: req.appUser });
 });
 
-app.get('/api/admin/emails', requireAdmin, async (_req: AuthRequest, res: Response) => {
+app.get('/api/admin/emails', requirePrimaryAdmin, async (_req: AuthRequest, res: Response) => {
   try {
+    const primaryEmail = getPrimaryAdminEmail();
+    await db
+      .insert(adminEmails)
+      .values({ email: primaryEmail, role: 'admin' })
+      .onConflictDoUpdate({
+        target: adminEmails.email,
+        set: { role: 'admin' },
+      });
     const rows = await db.select().from(adminEmails).orderBy(asc(adminEmails.email));
-    res.json({ admins: rows });
+    res.json({ admins: rows, primaryEmail });
   } catch (error) {
-    console.error('Failed to load admin emails:', error);
-    res.status(500).json({ error: 'Không thể tải danh sách email Admin.' });
+    console.error('Failed to load authorized emails:', error);
+    res.status(500).json({ error: 'Không thể tải danh sách email được cấp quyền.' });
   }
 });
 
-app.post('/api/admin/emails', requireAdmin, async (req: AuthRequest, res: Response) => {
-  const parsed = z.object({ email: z.string().trim().email('Email không hợp lệ') }).safeParse(req.body);
+app.post('/api/admin/emails', requirePrimaryAdmin, async (req: AuthRequest, res: Response) => {
+  const parsed = z
+    .object({
+      email: z.string().trim().email('Gmail / Email không hợp lệ'),
+      role: z.enum(['admin', 'viewer']).default('admin'),
+    })
+    .safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Email không hợp lệ' });
     return;
   }
+  const primaryEmail = getPrimaryAdminEmail();
   const email = parsed.data.email.toLowerCase();
+  const role = email === primaryEmail ? 'admin' : parsed.data.role;
   try {
-    const [inserted] = await db
+    const [saved] = await db
       .insert(adminEmails)
-      .values({ email })
-      .onConflictDoNothing()
+      .values({ email, role })
+      .onConflictDoUpdate({
+        target: adminEmails.email,
+        set: { role },
+      })
       .returning();
-    await db.update(users).set({ role: 'admin' }).where(eq(users.email, email));
-    res.status(201).json({ admin: inserted ?? { email } });
+    await db.update(users).set({ role }).where(eq(users.email, email));
+    res.status(201).json({ admin: saved });
   } catch (error) {
-    console.error('Failed to add admin email:', error);
-    res.status(500).json({ error: 'Không thể thêm quyền Admin.' });
+    console.error('Failed to grant email access:', error);
+    res.status(500).json({ error: 'Không thể cấp quyền cho email này.' });
   }
 });
 
-app.delete('/api/admin/emails/:id', requireAdmin, async (req: AuthRequest, res: Response) => {
+app.delete('/api/admin/emails/:id', requirePrimaryAdmin, async (req: AuthRequest, res: Response) => {
   const id = parsePositiveInt(req.params['id']);
   if (!id) {
     res.status(400).json({ error: 'ID không hợp lệ.' });
     return;
   }
+  const primaryEmail = getPrimaryAdminEmail();
   try {
-    const all = await db.select().from(adminEmails);
-    if (all.length <= 1) {
-      res.status(400).json({ error: 'Hệ thống phải giữ lại ít nhất 1 tài khoản Admin.' });
+    const [target] = await db.select().from(adminEmails).where(eq(adminEmails.id, id)).limit(1);
+    if (!target) {
+      res.status(404).json({ error: 'Không tìm thấy email trong danh sách.' });
       return;
     }
-    const target = all.find((a) => a.id === id);
-    if (!target) {
-      res.status(404).json({ error: 'Không tìm thấy email Admin.' });
+    if (target.email.toLowerCase() === primaryEmail) {
+      res.status(400).json({
+        error: `Không thể xóa tài khoản chính (${primaryEmail}).`,
+      });
       return;
     }
     await db.delete(adminEmails).where(eq(adminEmails.id, id));
-    await db.update(users).set({ role: 'viewer' }).where(eq(users.email, target.email));
+    await db.delete(users).where(eq(users.email, target.email));
     res.json({ ok: true });
   } catch (error) {
-    console.error('Failed to remove admin email:', error);
-    res.status(500).json({ error: 'Không thể xóa quyền Admin.' });
+    console.error('Failed to revoke email access:', error);
+    res.status(500).json({ error: 'Không thể thu hồi quyền truy cập.' });
   }
 });
 

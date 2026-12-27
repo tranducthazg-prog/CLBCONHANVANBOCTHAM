@@ -7,6 +7,7 @@ import {
 } from './swiss.ts';
 import {
   DEFAULT_TIEBREAK_ORDER,
+  PRIMARY_ADMIN_EMAIL,
   type MatchDTO,
   type MatchResult,
   type PlayerDTO,
@@ -19,6 +20,7 @@ import {
   type TournamentFormat,
   type TournamentPlayerDTO,
   type TournamentStatus,
+  type UserRole,
 } from '../shared/types.ts';
 
 const STORAGE_KEY = 'ussh_chess_club_local_db_v1';
@@ -77,19 +79,26 @@ interface LocalDB {
   rounds: LocalRound[];
   matches: LocalMatch[];
   standingsSnapshots: Record<string, StandingRow[]>; // `${tid}:${round}`
-  adminEmails: Array<{ id: number; email: string; addedAt: string }>;
+  adminEmails: Array<{ id: number; email: string; role: UserRole; addedAt: string }>;
 }
 
 function emptyDB(): LocalDB {
   return {
-    nextId: 1,
+    nextId: 2,
     players: [],
     tournaments: [],
     tournamentPlayers: [],
     rounds: [],
     matches: [],
     standingsSnapshots: {},
-    adminEmails: [],
+    adminEmails: [
+      {
+        id: 1,
+        email: PRIMARY_ADMIN_EMAIL.toLowerCase(),
+        role: 'admin',
+        addedAt: new Date().toISOString(),
+      },
+    ],
   };
 }
 
@@ -216,30 +225,86 @@ export function isStaticGitHubPages(): boolean {
   return false;
 }
 
-export async function handleLocalApiRequest(input: string, init: RequestInit = {}): Promise<Response> {
+export async function handleLocalApiRequest(
+  input: string,
+  init: RequestInit = {},
+  clientAuthUser?: { uid: string; email: string | null; displayName: string | null } | null,
+): Promise<Response> {
   const url = new URL(input, window.location.origin);
   const path = url.pathname;
   const method = (init.method ?? 'GET').toUpperCase();
   const db = loadDB();
+  const primaryEmail = PRIMARY_ADMIN_EMAIL.toLowerCase();
+
+  // Ensure primary admin always exists in whitelist
+  if (!db.adminEmails.some((a) => a.email.toLowerCase() === primaryEmail)) {
+    db.adminEmails.unshift({
+      id: db.nextId++,
+      email: primaryEmail,
+      role: 'admin',
+      addedAt: new Date().toISOString(),
+    });
+    saveDB(db);
+  }
+
+  const callerEmail = (clientAuthUser?.email ?? '').trim().toLowerCase();
+  const callerIsPrimary = callerEmail === primaryEmail;
+  const callerEntry = db.adminEmails.find((a) => a.email.toLowerCase() === callerEmail);
+  const callerRole: UserRole | null = callerIsPrimary
+    ? 'admin'
+    : callerEntry
+      ? callerEntry.role === 'admin'
+        ? 'admin'
+        : 'viewer'
+      : null;
 
   // AUTH
   if (path === '/api/auth/me' && method === 'GET') {
+    if (!callerEmail) {
+      return jsonRes({ error: 'Vui lòng đăng nhập bằng tài khoản Google / Gmail.' }, 401);
+    }
+    if (!callerRole) {
+      return jsonRes(
+        {
+          error: `Email "${callerEmail}" chưa được tài khoản chính (${primaryEmail}) cấp quyền đăng nhập.`,
+        },
+        403,
+      );
+    }
     return jsonRes({
       user: {
         id: 1,
-        uid: 'local-admin',
-        email: 'admin@hcmussh.edu.vn',
-        displayName: 'Ban tổ chức (Lưu trên trình duyệt)',
-        role: 'admin',
+        uid: clientAuthUser!.uid,
+        email: callerEmail,
+        displayName: clientAuthUser?.displayName || callerEmail.split('@')[0],
+        role: callerRole,
+        isPrimaryAdmin: callerIsPrimary,
       },
     });
   }
 
   if (path === '/api/admin/emails') {
-    if (method === 'GET') return jsonRes({ admins: db.adminEmails });
+    if (!callerIsPrimary) {
+      return jsonRes(
+        { error: `Chỉ tài khoản chính (${primaryEmail}) mới có quyền quản lý danh sách này.` },
+        403,
+      );
+    }
+    if (method === 'GET') return jsonRes({ admins: db.adminEmails, primaryEmail });
     if (method === 'POST') {
-      const { email } = parseBody<{ email: string }>(init);
-      const item = { id: db.nextId++, email: (email || '').toLowerCase(), addedAt: new Date().toISOString() };
+      const { email, role } = parseBody<{ email: string; role?: UserRole }>(init);
+      const normalized = (email || '').trim().toLowerCase();
+      if (!normalized || !normalized.includes('@')) {
+        return jsonRes({ error: 'Gmail / Email không hợp lệ.' }, 400);
+      }
+      const nextRole: UserRole = normalized === primaryEmail ? 'admin' : role === 'viewer' ? 'viewer' : 'admin';
+      const existing = db.adminEmails.find((a) => a.email.toLowerCase() === normalized);
+      if (existing) {
+        existing.role = nextRole;
+        saveDB(db);
+        return jsonRes({ admin: existing }, 201);
+      }
+      const item = { id: db.nextId++, email: normalized, role: nextRole, addedAt: new Date().toISOString() };
       db.adminEmails.push(item);
       saveDB(db);
       return jsonRes({ admin: item }, 201);
@@ -247,7 +312,17 @@ export async function handleLocalApiRequest(input: string, init: RequestInit = {
   }
   const adminDelMatch = /^\/api\/admin\/emails\/(\d+)$/.exec(path);
   if (adminDelMatch && method === 'DELETE') {
+    if (!callerIsPrimary) {
+      return jsonRes(
+        { error: `Chỉ tài khoản chính (${primaryEmail}) mới có quyền thu hồi quyền.` },
+        403,
+      );
+    }
     const id = Number(adminDelMatch[1]);
+    const target = db.adminEmails.find((a) => a.id === id);
+    if (target && target.email.toLowerCase() === primaryEmail) {
+      return jsonRes({ error: `Không thể xóa tài khoản chính (${primaryEmail}).` }, 400);
+    }
     db.adminEmails = db.adminEmails.filter((a) => a.id !== id);
     saveDB(db);
     return jsonRes({ ok: true });

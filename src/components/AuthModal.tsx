@@ -53,20 +53,20 @@ export function AuthModal({ open, onClose, onSignIn, loading, error }: AuthModal
         <div className="p-6 space-y-5">
           <div className="text-sm text-slate-600 leading-relaxed space-y-2">
             <p>
-              Đăng nhập bằng tài khoản Google có đuôi{' '}
-              <span className="font-semibold text-[#001427]">@hcmussh.edu.vn</span> để xác thực danh tính an toàn mà không cần nhập mật khẩu email trường.
+              Đăng nhập bằng tài khoản <span className="font-semibold text-[#001427]">Google / Gmail</span> đã được tài khoản chính{' '}
+              <span className="font-mono font-semibold text-[#001427]">2656120064@hcmussh.edu.vn</span> cấp quyền truy cập (không cần nhập mật khẩu email trường).
             </p>
             <div className="pt-2 border-t border-slate-100 space-y-1.5 text-xs text-slate-500">
               <div className="flex items-start gap-2">
                 <ShieldCheck className="w-4 h-4 text-[#B28A35] shrink-0 mt-0.5" />
                 <span>
-                  <strong className="text-slate-700">Admin:</strong> Quản lý kỳ thủ, tạo giải đấu, bốc thăm ghép cặp, nhập kết quả và cấu hình hệ số phụ.
+                  <strong className="text-slate-700">Admin chính &amp; Admin phụ:</strong> Quản lý kỳ thủ, giải đấu, bốc thăm, kết quả. Chỉ email chính mới được cấp hoặc thu hồi quyền cho email khác.
                 </span>
               </div>
               <div className="flex items-start gap-2">
                 <LogIn className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
                 <span>
-                  <strong className="text-slate-700">Người xem:</strong> Theo dõi cặp đấu từng vòng, điểm số, lịch sử thi đấu và bảng xếp hạng.
+                  <strong className="text-slate-700">Người xem:</strong> Theo dõi cặp đấu, điểm số, lịch sử thi đấu và bảng xếp hạng.
                 </span>
               </div>
             </div>

@@ -23,6 +23,7 @@ export const users = pgTable('users', {
 export const adminEmails = pgTable('admin_emails', {
   id: serial('id').primaryKey(),
   email: text('email').notNull().unique(),
+  role: text('role').notNull().default('admin'), // 'admin' | 'viewer'
   addedAt: timestamp('added_at').defaultNow().notNull(),
 });
 

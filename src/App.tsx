@@ -9,7 +9,6 @@ import {
   signInWithGoogle,
 } from './lib/firebase.ts';
 import { LOGO_URL } from './lib/assets.ts';
-import { isStaticGitHubPages } from './lib/localStore.ts';
 import { AuthModal } from './components/AuthModal.tsx';
 import { AdminEmailsModal } from './components/AdminEmailsModal.tsx';
 import { PlayersView } from './components/PlayersView.tsx';
@@ -113,20 +112,7 @@ export default function App() {
     return promise;
   };
 
-  const staticMode = isStaticGitHubPages();
-
   useEffect(() => {
-    if (staticMode) {
-      setUser({
-        id: 1,
-        uid: 'local-admin',
-        email: 'admin@hcmussh.edu.vn',
-        displayName: 'Ban tổ chức',
-        role: 'admin',
-      });
-      setAuthReady(true);
-      return;
-    }
     const unsub = onAuthStateChanged(auth, (fbUser) => {
       if (!fbUser) {
         setUser(null);
@@ -138,7 +124,7 @@ export default function App() {
       });
     });
     return () => unsub();
-  }, [staticMode]);
+  }, []);
 
   useEffect(() => {
     void loadTournaments();
@@ -172,6 +158,7 @@ export default function App() {
   };
 
   const isAdmin = user?.role === 'admin';
+  const isPrimaryAdmin = Boolean(user?.isPrimaryAdmin);
 
   const navigate = (next: NavSection) => {
     setSection(next);
@@ -235,29 +222,31 @@ export default function App() {
                 <p className="text-xs font-semibold text-white truncate">{user.displayName}</p>
                 <p className="text-[11px] text-slate-400 truncate font-mono">{user.email}</p>
                 <p className="text-[11px] text-[#E5C678] font-medium pt-0.5">
-                  {user.role === 'admin' ? 'Vai trò: Admin' : 'Vai trò: Người xem'}
+                  {isPrimaryAdmin
+                    ? 'Vai trò: Admin chính'
+                    : user.role === 'admin'
+                      ? 'Vai trò: Admin phụ'
+                      : 'Vai trò: Người xem'}
                 </p>
               </div>
-              {isAdmin && !staticMode && (
+              {isPrimaryAdmin && (
                 <button
                   type="button"
                   onClick={() => setAdminModalOpen(true)}
                   className="w-full py-2 px-3 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-medium text-slate-100 flex items-center justify-center gap-2 btn-transition cursor-pointer"
                 >
                   <Shield className="w-3.5 h-3.5 text-[#E5C678]" />
-                  <span>Phân quyền Admin</span>
+                  <span>Cấp quyền tài khoản</span>
                 </button>
               )}
-              {!staticMode && (
-                <button
-                  type="button"
-                  onClick={() => void handleSignOut()}
-                  className="w-full py-2 px-3 rounded-lg border border-white/15 hover:bg-white/10 text-xs font-medium text-slate-200 flex items-center justify-center gap-2 btn-transition cursor-pointer"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Đăng xuất</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                className="w-full py-2 px-3 rounded-lg border border-white/15 hover:bg-white/10 text-xs font-medium text-slate-200 flex items-center justify-center gap-2 btn-transition cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Đăng xuất</span>
+              </button>
             </div>
           ) : (
             <button
@@ -269,7 +258,7 @@ export default function App() {
               className="w-full py-2.5 px-3 rounded-lg bg-[#D1AA52] hover:bg-[#C19A42] text-[#001427] text-xs font-semibold flex items-center justify-center gap-2 btn-transition cursor-pointer"
             >
               <LogIn className="w-4 h-4" />
-              <span>Đăng nhập @hcmussh</span>
+              <span>Đăng nhập Google / Gmail</span>
             </button>
           )}
         </div>
@@ -334,9 +323,9 @@ export default function App() {
                 <>
                   <p className="text-xs font-medium truncate">{user.displayName}</p>
                   <p className="text-[11px] text-[#E5C678]">
-                    {user.role === 'admin' ? 'Admin' : 'Người xem'}
+                    {isPrimaryAdmin ? 'Admin chính' : user.role === 'admin' ? 'Admin phụ' : 'Người xem'}
                   </p>
-                  {isAdmin && !staticMode && (
+                  {isPrimaryAdmin && (
                     <button
                       type="button"
                       onClick={() => {
@@ -345,18 +334,16 @@ export default function App() {
                       }}
                       className="w-full py-2 text-xs bg-white/10 rounded-lg cursor-pointer"
                     >
-                      Phân quyền Admin
+                      Cấp quyền tài khoản
                     </button>
                   )}
-                  {!staticMode && (
-                    <button
-                      type="button"
-                      onClick={() => void handleSignOut()}
-                      className="w-full py-2 text-xs border border-white/20 rounded-lg cursor-pointer"
-                    >
-                      Đăng xuất
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleSignOut()}
+                    className="w-full py-2 text-xs border border-white/20 rounded-lg cursor-pointer"
+                  >
+                    Đăng xuất
+                  </button>
                 </>
               ) : (
                 <button
